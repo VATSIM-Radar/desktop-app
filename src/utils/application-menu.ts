@@ -2,11 +2,12 @@ import { app, BrowserWindow, dialog, Menu, session } from 'electron';
 import type { MenuItemConstructorOptions, MessageBoxOptions } from 'electron';
 import { resetAppWindow } from './navigation';
 import { store } from './store';
+import { mainWindowName } from './browser-window';
 
 let isClearingAppData = false;
 
 const showAppMessageBox = (browserWindow: BrowserWindow | undefined, options: MessageBoxOptions) => {
-    if (browserWindow) return dialog.showMessageBox(browserWindow, options);
+    if (browserWindow && !browserWindow.isDestroyed()) return dialog.showMessageBox(browserWindow, options);
 
     return dialog.showMessageBox(options);
 };
@@ -31,6 +32,16 @@ const clearAppData = async (browserWindow: BrowserWindow | undefined) => {
 
     try {
         await session.fromPartition('persist:main').clearData();
+        // Destroy windows before clearing state: closing them flushes Electron's saved bounds.
+        const keepAppRunning = () => {};
+        app.on('window-all-closed', keepAppRunning);
+        try {
+            BrowserWindow.getAllWindows().forEach(win => win.destroy());
+        }
+        finally {
+            app.off('window-all-closed', keepAppRunning);
+        }
+        BrowserWindow.clearPersistedState(mainWindowName);
         store.clear();
         app.relaunch();
         app.exit(0);

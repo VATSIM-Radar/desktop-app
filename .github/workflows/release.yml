@@ -73,7 +73,11 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y dpkg fakeroot
+          sudo apt-get install -y dpkg fakeroot rpm zip desktop-file-utils libglib2.0-bin
+
+      - name: Test Linux desktop integration
+        if: runner.os == 'Linux'
+        run: sh tests/linux-desktop-integration.test.sh
 
       - name: Install dependencies
         run: yarn install
@@ -121,6 +125,7 @@ jobs:
               -name 'vatsim-radar-win32-*.exe' -o \
               -name 'vatsim-radar-*.dmg' -o \
               -name 'vatsim-radar-*.deb' -o \
+              -name 'vatsim-radar-*.rpm' -o \
               -name 'vatsim-radar-*.zip' -o \
               -name 'RELEASES' \
           \) -exec cp {} release-assets/ \;

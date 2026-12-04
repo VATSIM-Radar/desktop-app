@@ -1,7 +1,7 @@
 import { app, BrowserWindow } from 'electron';
 import type { NativeImage } from 'electron';
 import { getNavigraphAuthUrl, getVatsimAuthUrl } from './auth';
-import { configureAppWindow, getAppWindowOptions, isAppUrl } from './browser-window';
+import { configureAppWindow, getAppWindowOptions, isAppUrl, mainWindowName } from './browser-window';
 import { isApiUrl, loadAppUrl, resetAppWindow } from './navigation';
 import { store } from './store';
 import { startWebSocketServer } from '../websocket/server';
@@ -49,13 +49,23 @@ export const createMainWindowManager = (options: MainWindowOptions) => {
             return existingWindow;
         }
 
+        const shouldMigrateWindowState = store.get('windowStatePersistenceInitialized') !== true;
+        const legacyWidth = store.get('width');
+        const legacyMaximized = store.get('maximized');
+
         const win = new BrowserWindow({
             ...getAppWindowOptions(windowConfig),
+            name: mainWindowName,
+            windowStatePersistence: true,
             show: false,
-            width: store.get('width') || 640,
-            height: store.get('height') || 360,
-            x: store.get('x'),
-            y: store.get('y'),
+            width: 640,
+            height: 360,
+            ...(shouldMigrateWindowState ? {
+                width: legacyWidth || 640,
+                height: store.get('height') || 360,
+                x: store.get('x'),
+                y: store.get('y'),
+            } : {}),
         });
 
         mainWindow = win;
@@ -83,10 +93,20 @@ export const createMainWindowManager = (options: MainWindowOptions) => {
             if (mainWindow === win) mainWindow = undefined;
         });
 
-        if (!store.get('width') || store.get('maximized')) {
+        // Only apply legacy/default state once; subsequent windows are restored by Electron.
+        if (shouldMigrateWindowState && (!legacyWidth || legacyMaximized)) {
             win.maximize();
         }
         win.show();
+
+        if (shouldMigrateWindowState) {
+            store.set('windowStatePersistenceInitialized', true);
+            store.delete('width');
+            store.delete('height');
+            store.delete('x');
+            store.delete('y');
+            store.delete('maximized');
+        }
 
         const storeLastUrl = (url: string) => {
             if (isAppUrl(url) && !isApiUrl(url)) store.set('lastUrl', url);
@@ -140,27 +160,6 @@ export const createMainWindowManager = (options: MainWindowOptions) => {
         }
 
         if (mainWindow !== win || win.isDestroyed()) return undefined;
-
-        let storeWindowStateTimeout: NodeJS.Timeout | undefined;
-
-        const storeWindowState = () => {
-            if (win.isDestroyed() || win.isMinimized()) return;
-
-            const { width, height, x, y } = win.getBounds();
-            store.set({ width, height, x, y, maximized: win.isMaximized() });
-        };
-
-        const scheduleStoreWindowState = () => {
-            if (storeWindowStateTimeout) clearTimeout(storeWindowStateTimeout);
-            storeWindowStateTimeout = setTimeout(storeWindowState, 250);
-        };
-
-        win.on('resize', scheduleStoreWindowState);
-        win.on('resized', storeWindowState);
-        win.on('move', scheduleStoreWindowState);
-        win.on('moved', storeWindowState);
-        win.on('maximize', storeWindowState);
-        win.on('unmaximize', storeWindowState);
 
         return win;
     };

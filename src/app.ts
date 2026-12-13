@@ -95,14 +95,18 @@ const initAutoUpdates = () => {
     });
 };
 
-if (process.defaultApp) {
-    if (process.argv.length >= 2) {
-        app.setAsDefaultProtocolClient('vatsim-radar', process.execPath, [
-            path.resolve(process.argv[1]),
-        ]);
+// Linux handlers are installed by DEB/RPM or the ZIP's install-desktop.sh.
+// Do not replace the user's chosen desktop entry on every launch.
+if (process.platform !== 'linux') {
+    if (process.defaultApp) {
+        if (process.argv.length >= 2) {
+            app.setAsDefaultProtocolClient('vatsim-radar', process.execPath, [
+                path.resolve(process.argv[1]),
+            ]);
+        }
+    } else {
+        app.setAsDefaultProtocolClient('vatsim-radar');
     }
-} else {
-    app.setAsDefaultProtocolClient('vatsim-radar');
 }
 
 const hasSingleInstanceLock = app.requestSingleInstanceLock();

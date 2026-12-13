@@ -7,6 +7,8 @@ const domainOrigin = new URL(process.env.VITE_DOMAIN!).origin;
 const configuredWindows = new WeakSet<BrowserWindow>();
 const windowVisibility = new WeakMap<BrowserWindow, boolean>();
 
+export const mainWindowName = 'main-window';
+
 export interface AppWindowConfig {
     title: string;
     icon: NativeImage;

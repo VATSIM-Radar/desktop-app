@@ -1,8 +1,9 @@
 import type { ForgeConfig } from '@electron-forge/shared-types';
-import { existsSync, readFileSync, renameSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join } from 'path';
 import { MakerDeb } from '@electron-forge/maker-deb';
 import { MakerDMG } from '@electron-forge/maker-dmg';
+import { MakerRpm } from '@electron-forge/maker-rpm';
 import { MakerSquirrel } from '@electron-forge/maker-squirrel';
 import { MakerZIP } from '@electron-forge/maker-zip';
 import { PublisherS3 } from '@electron-forge/publisher-s3';
@@ -23,12 +24,28 @@ const targetArch = process.env.TARGET_ARCH ??
 
 const getUpdateBaseUrl = (platform: string, arch: string) => `${ updateBaseUrl }/${ platform }/${ arch }`;
 
+const linuxPackageOptions = {
+    name: 'vatsim-radar',
+    productName: appDisplayName,
+    genericName: appDisplayName,
+    description: `${ appDisplayName } desktop application`,
+    productDescription: `Desktop wrapper for ${ appDisplayName }.`,
+    homepage: appDomain,
+    bin: 'vatsim-radar',
+    icon: join('src', 'assets', 'icon.png'),
+    categories: ['Network' as const],
+    mimeType: ['x-scheme-handler/vatsim-radar'],
+    // Use one valid entry for both formats (the upstream RPM template duplicates StartupWMClass).
+    desktopTemplate: join(process.cwd(), 'scripts', 'linux', 'vatsim-radar.desktop.ejs'),
+};
+
 const getArtifactName = (artifactPath: string, platform: string, arch: string) => {
     const extension = extname(artifactPath);
 
     if (extension === '.exe') return `vatsim-radar-${ platform }-${ arch }.exe`;
     if (extension === '.dmg') return `vatsim-radar-${ platform }-${ arch }.dmg`;
     if (extension === '.deb') return `vatsim-radar-${ platform }-${ arch }.deb`;
+    if (extension === '.rpm') return `vatsim-radar-${ platform }-${ arch }.rpm`;
     if (extension === '.zip') return `vatsim-radar-${ platform }-${ arch }.zip`;
 
     return undefined;
@@ -87,21 +104,35 @@ const config: ForgeConfig = {
         }, ['win32', 'darwin', 'linux']),
         new MakerDeb({
             options: {
-                name: 'vatsim-radar',
-                productName: appDisplayName,
-                genericName: appDisplayName,
-                description: `${ appDisplayName } desktop application`,
-                productDescription: `Desktop wrapper for ${ appDisplayName }.`,
+                ...linuxPackageOptions,
                 maintainer: 'Danila Rodichkin',
-                homepage: appDomain,
-                bin: 'vatsim-radar',
-                icon: join('src', 'assets', 'icon.png'),
-                categories: ['Network'],
-                mimeType: ['x-scheme-handler/vatsim-radar'],
+                depends: ['libasound2t64 | libasound2'],
+            },
+        }),
+        new MakerRpm({
+            options: {
+                ...linuxPackageOptions,
+                // Require the library capability, not a distribution-specific ALSA package name.
+                requires: ['libasound.so.2()(64bit)'],
             },
         }),
     ],
     hooks: {
+        postPackage: async (_config, { platform, outputPaths }) => {
+            if (platform !== 'linux') return;
+
+            const desktopId = isNextRelease ? 'vatsim-radar-next-portable.desktop' : 'vatsim-radar-portable.desktop';
+            const installer = readFileSync(join('scripts', 'linux', 'install-desktop.sh'), 'utf8')
+                .replaceAll('@APP_NAME@', appDisplayName)
+                .replaceAll('@DESKTOP_ID@', desktopId);
+
+            for (const outputPath of outputPaths) {
+                writeFileSync(join(outputPath, 'install-desktop.sh'), installer, { mode: 0o755 });
+                copyFileSync(join('scripts', 'linux', 'launch.sh'), join(outputPath, 'launch.sh'));
+                chmodSync(join(outputPath, 'launch.sh'), 0o755);
+                copyFileSync(join('docs', 'linux.md'), join(outputPath, 'README-linux.md'));
+            }
+        },
         postMake: async (_config, makeResults) => {
             for (const makeResult of makeResults) {
                 makeResult.artifacts = makeResult.artifacts.map(artifactPath => {

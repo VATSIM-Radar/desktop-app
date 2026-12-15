@@ -20,7 +20,7 @@
     "rou3": "1.0.0",
     "srvx": "1.0.7",
     "update-electron-app": "3.3.0",
-    "ws": "8.22.0"
+    "ws": "8.23.0"
   },
   "devDependencies": {
     "@electron-forge/cli": "8.0.1",
